@@ -80,16 +80,20 @@ struct FusedAttnFwdSm100 {
   static constexpr int kRegsOther = 56;
 
   // ---- Named barriers (used by both mainloop softmax and mainloop correction) ----
-  // IDs 0-7: per-warp sm_stats (BSA pattern: bar.arrive + bar.sync for SMEM visibility).
+  // User IDs 0-7: per-warp sm_stats (BSA pattern: bar.arrive + bar.sync for SMEM visibility).
   //   stage(0,1) x warp(0,1,2,3) = 8 barriers, 64 threads each (32 softmax + 32 correction).
   //   Softmax: bar.arrive (non-blocking), Correction: bar.arrive_and_wait (blocking).
-  // IDs 4-5 reused for correction reduce (they don't overlap in time with sm_stats IDs 4-5).
+  //   CUTLASS offsets integer user IDs by ReservedNamedBarrierCount (8), so these occupy
+  //   hardware barriers 8..15 -- the whole integer user ID space (8 + 8 = 16 barriers).
+  //
+  // The correction warp-pair reduce barriers used to alias user IDs 4-5 on the assumption
+  // that they never overlap the sm_stats traffic in time.  Nothing enforced that, so they
+  // now live on hardware barriers 1-2 via the reserved enum; see
+  // CollectiveMainloopFwd::reduce_barrier_sync().
   enum NamedBarriers : int {
-    SmStatsNotify = 0,  // +(stage*4+warp_idx): IDs 0..7
+    SmStatsNotify = 0,  // +(stage*4+warp_idx): user IDs 0..7 (hardware 8..15)
                         // 64 threads each: 32 softmax + 32 correction
                         // Softmax: bar.arrive (non-blocking), Correction: bar.sync (blocking)
-    Reduce_02 = 4,      // Reused after sm_stats done. Correction warp-pair (8,10)
-    Reduce_13 = 5,      // Reused after sm_stats done. Correction warp-pair (9,11)
   };
 
   // ---- SharedStorage ----
